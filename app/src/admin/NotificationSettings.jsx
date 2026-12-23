@@ -18,13 +18,13 @@ const EVENT_META = {
   leaveActionResult: {
     title: "Leave approved / rejected",
     description:
-      "Notifies the employee in the mobile app when their leave is actioned. Always available when enabled here.",
+      "Sends a push notification to the employee when their leave is actioned. Always available when enabled here.",
     adminGated: false,
   },
   tourPlanActionResult: {
     title: "Tour plan approved / rejected",
     description:
-      "Notifies the employee in the mobile app when their monthly tour plan is actioned.",
+      "Sends a push notification to the employee when their monthly tour plan is actioned.",
     adminGated: false,
   },
 };
@@ -102,7 +102,7 @@ const NotificationSettings = () => {
           Notification settings
         </h1>
         <p className="text-sm text-gray-500 mt-1">
-          Control org inbox alerts and employee in-app notifications.
+          Control org inbox alerts and employee push notifications.
         </p>
       </header>
 
@@ -112,7 +112,7 @@ const NotificationSettings = () => {
             <p className="font-medium text-gray-800">Master toggle</p>
             <p className="text-sm text-gray-500 mt-1">
               Gates org-level alerts (doctor birthdays). Employee leave / tour
-              plan alerts use their own event switches below.
+              plan push alerts use their own event switches below.
             </p>
           </div>
           <button

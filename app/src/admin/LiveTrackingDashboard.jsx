@@ -4,7 +4,6 @@ import {
   X,
   Check,
   Radio,
-  Gauge,
   Clock,
   RefreshCw,
   Flag,
@@ -13,17 +12,21 @@ import {
   Car,
   Users,
   Circle,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  Route,
 } from "lucide-react";
 import Spinner from "../genericComps/Spinner";
 import {
   getTripByDate,
   getTripRaw,
+  getTripsByDate,
   openLiveLocationsStream,
   getTrackingEmployees,
   enableOrgLiveTracking,
   disableOrgLiveTracking,
 } from "../api/trackingApi";
-import { getEmployeeListOptions } from "../api/employee";
 import TrackingMap from "../modals/TrackingMap";
 
 /** Calendar day in Asia/Kolkata as YYYY-MM-DD (contract date key). */
@@ -78,23 +81,15 @@ const employeeDisplayName = (emp) =>
   emp?.name ||
   "Unknown";
 
-function normalizeEmployeeOptions(data) {
-  const list = Array.isArray(data)
-    ? data
-    : data?.options || data?.employees || data?.data || [];
-  return list
-    .map((e) => ({
-      id: e._id || e.id || e.value,
-      label:
-        e.label ||
-        e.displayName ||
-        [e.firstName, e.lastName].filter(Boolean).join(" ") ||
-        e.name ||
-        e.employeeId ||
-        "Unnamed",
-    }))
-    .filter((e) => e.id);
-}
+/** Shift a YYYY-MM-DD key by ±days (calendar arithmetic, IST date keys). */
+const shiftDateKey = (dateKey, deltaDays) => {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+};
 
 /** Build map markers only from contract `markers` (+ optional live tip). */
 function markersFromTrip(tripMarkers, path, isLive) {
@@ -501,12 +496,14 @@ const LiveTrackingDashboard = () => {
   const [connectionStatus, setConnectionStatus] = useState("connecting");
   const [toast, setToast] = useState(null);
 
-  const [employeeOptions, setEmployeeOptions] = useState([]);
-  const [employeesLoading, setEmployeesLoading] = useState(true);
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [tripDate, setTripDate] = useState(todayStr());
   const [tripLoading, setTripLoading] = useState(false);
   const [tripData, setTripData] = useState(null);
+  const [dayTrips, setDayTrips] = useState([]);
+  const [daySummary, setDaySummary] = useState({ count: 0, totalDistanceMeters: 0 });
+  const [dayTripsLoading, setDayTripsLoading] = useState(true);
+  const [listQuery, setListQuery] = useState("");
   const [orgLiveTrackingEnabled, setOrgLiveTrackingEnabled] = useState(false);
   const [orgToggleLoading, setOrgToggleLoading] = useState(false);
   const [orgStatusLoading, setOrgStatusLoading] = useState(true);
@@ -558,15 +555,24 @@ const LiveTrackingDashboard = () => {
 
   useEffect(() => {
     const controller = new AbortController();
-    getEmployeeListOptions(controller)
-      .then((data) => setEmployeeOptions(normalizeEmployeeOptions(data)))
-      .catch((err) => {
-        if (err.name !== "AbortError")
-          showToast(err.message || "Failed to load employees");
+    setDayTripsLoading(true);
+    getTripsByDate({ date: tripDate, signal: controller.signal })
+      .then((data) => {
+        setDayTrips(Array.isArray(data?.trips) ? data.trips : []);
+        setDaySummary({
+          count: data?.summary?.count ?? data?.trips?.length ?? 0,
+          totalDistanceMeters: data?.summary?.totalDistanceMeters ?? 0,
+        });
       })
-      .finally(() => setEmployeesLoading(false));
+      .catch((err) => {
+        if (err?.name === "AbortError") return;
+        setDayTrips([]);
+        setDaySummary({ count: 0, totalDistanceMeters: 0 });
+        showToast(err.message || "Failed to load trips for date");
+      })
+      .finally(() => setDayTripsLoading(false));
     return () => controller.abort();
-  }, []);
+  }, [tripDate]);
 
   useEffect(() => {
     const es = openLiveLocationsStream();
@@ -714,31 +720,41 @@ const LiveTrackingDashboard = () => {
     }
   }, []);
 
-  const handleSelectFromLive = (emp) => {
-    setSelectedEmployee({ id: emp.id, name: emp.name });
-    setTripDate(todayStr());
-    loadTrip(emp.id, todayStr());
+  const handleSelectTripRow = (row) => {
+    setSelectedEmployee({ id: row.employeeId, name: row.name });
+    loadTrip(row.employeeId, tripDate);
   };
 
-  const handleEmployeeSelect = (e) => {
-    const id = e.target.value;
-    if (!id) {
-      setSelectedEmployee(null);
-      setTripData(null);
-      return;
-    }
-    const opt = employeeOptions.find((o) => o.id === id);
-    setSelectedEmployee({ id, name: opt?.label || null });
-    loadTrip(id, tripDate);
+  const handleClearSelection = () => {
+    setSelectedEmployee(null);
+    setTripData(null);
   };
 
-  const handleDateChange = (e) => {
-    const date = e.target.value;
-    setTripDate(date);
-    if (selectedEmployee) loadTrip(selectedEmployee.id, date);
+  const handleDateChange = (date) => {
+    if (!date) return;
+    const today = todayStr();
+    const next = date > today ? today : date;
+    setTripDate(next);
+    setSelectedEmployee(null);
+    setTripData(null);
+  };
+
+  const handleShiftDate = (delta) => {
+    const next = shiftDateKey(tripDate, delta);
+    handleDateChange(next);
   };
 
   const isToday = tripDate === todayStr();
+
+  const filteredDayTrips = useMemo(() => {
+    const q = listQuery.trim().toLowerCase();
+    if (!q) return dayTrips;
+    return dayTrips.filter(
+      (t) =>
+        (t.name || "").toLowerCase().includes(q) ||
+        (t.employeeCode || "").toLowerCase().includes(q),
+    );
+  }, [dayTrips, listQuery]);
 
   useEffect(() => {
     if (!selectedEmployee || !isToday) return;
@@ -837,95 +853,168 @@ const LiveTrackingDashboard = () => {
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 flex-1 min-h-0 overflow-y-auto pb-6">
-        <div className="bg-white p-6 rounded-lg shadow-md lg:col-span-2 flex flex-col gap-5 min-h-0">
+        <div className="bg-white p-6 rounded-lg shadow-md lg:col-span-2 flex flex-col gap-4 min-h-0">
           <div>
-            <h2 className="text-xl font-medium text-gray-800 mb-3">
-              Trip Lookup
-            </h2>
-            <div className="flex flex-col gap-2">
-              <select
-                value={selectedEmployee?.id || ""}
-                onChange={handleEmployeeSelect}
-                disabled={employeesLoading}
-                className="px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-400 transition bg-white"
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="text-xl font-medium text-gray-800">
+                Trips by date
+              </h2>
+              {selectedEmployee && (
+                <button
+                  type="button"
+                  onClick={handleClearSelection}
+                  className="text-xs text-gray-500 hover:text-gray-800 transition"
+                >
+                  Clear selection
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleShiftDate(-1)}
+                className="p-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition shrink-0"
+                aria-label="Previous day"
               >
-                <option value="">
-                  {employeesLoading
-                    ? "Loading employees…"
-                    : "Select an employee…"}
-                </option>
-                {employeeOptions.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+                <ChevronLeft size={16} />
+              </button>
               <input
                 type="date"
                 value={tripDate}
                 max={todayStr()}
-                onChange={handleDateChange}
-                className="px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-400 transition"
+                onChange={(e) => handleDateChange(e.target.value)}
+                className="flex-1 min-w-0 px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-400 transition"
               />
+              <button
+                type="button"
+                onClick={() => handleShiftDate(1)}
+                disabled={isToday}
+                className="p-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                aria-label="Next day"
+              >
+                <ChevronRight size={16} />
+              </button>
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 flex flex-col">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-xl font-medium text-gray-800">Field Reps</h2>
-              <span className="text-xs text-gray-400">
-                {liveList.length} tracked today
+          <div className="flex flex-wrap gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-100">
+              <Users size={12} />
+              {daySummary.count} with GPS
+            </span>
+            {isToday && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-green-50 text-green-700 border border-green-100">
+                <Radio size={12} />
+                {onlineCount} online
               </span>
-            </div>
+            )}
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-gray-50 text-gray-700 border border-gray-200">
+              <Route size={12} />
+              {formatDistance(daySummary.totalDistanceMeters)}
+            </span>
+          </div>
 
+          <div className="relative">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+            />
+            <input
+              type="search"
+              value={listQuery}
+              onChange={(e) => setListQuery(e.target.value)}
+              placeholder="Filter by name or code…"
+              className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-400 transition"
+            />
+          </div>
+
+          <div className="flex-1 min-h-0 flex flex-col">
             <div className="overflow-y-auto flex-1 -mx-2 px-2 divide-y divide-gray-100">
-              {liveList.length === 0 ? (
+              {dayTripsLoading ? (
                 <div className="flex flex-col items-center justify-center h-40 text-sm text-gray-500 gap-2">
+                  <Spinner size={24} borderWidth={3} />
+                  Loading trips…
+                </div>
+              ) : filteredDayTrips.length === 0 ? (
+                <div className="flex flex-col items-center justify-center h-40 text-sm text-gray-500 gap-2 text-center px-4">
                   <RefreshCw size={20} className="text-gray-300" />
-                  No one has started tracking today yet.
+                  {listQuery.trim()
+                    ? "No matching employees for this date."
+                    : `No location data recorded on ${tripDate}.`}
                 </div>
               ) : (
-                liveList.map((emp) => (
-                  <div
-                    key={emp.id}
-                    className="py-3 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full shrink-0 ${emp.isOnline ? "bg-green-500" : "bg-gray-300"}`}
-                        title={emp.isOnline ? "Online" : "Offline"}
-                      />
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-gray-900 truncate">
-                          {emp.name}
-                        </div>
-                        <div className="text-xs text-gray-500 flex items-center gap-2 flex-wrap">
-                          {emp.employeeCode && <span>{emp.employeeCode}</span>}
-                          <span className="flex items-center gap-1">
-                            <Clock size={11} /> {formatTimeAgo(emp.lastPingAt)}
-                          </span>
-                          {emp.isOnline && emp.speed != null && (
-                            <span className="flex items-center gap-1">
-                              <Gauge size={11} /> {Math.round(emp.speed * 3.6)}{" "}
-                              km/h
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                filteredDayTrips.map((row) => {
+                  const live = isToday ? liveByEmployee[row.employeeId] : null;
+                  const isOnline = !!live?.isOnline;
+                  const selected = selectedEmployee?.id === row.employeeId;
+                  return (
                     <button
                       type="button"
-                      onClick={() => handleSelectFromLive(emp)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-lg transition shrink-0 ${
-                        selectedEmployee?.id === emp.id
-                          ? "text-blue-700 bg-blue-100"
-                          : "text-blue-700 bg-blue-50 hover:bg-blue-100"
+                      key={row.employeeId}
+                      onClick={() => handleSelectTripRow(row)}
+                      className={`w-full text-left py-3 flex items-center justify-between gap-3 transition ${
+                        selected ? "bg-blue-50/80 -mx-2 px-2 rounded-lg" : ""
                       }`}
                     >
-                      View
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                            isOnline
+                              ? "bg-green-500"
+                              : row.status === "active"
+                                ? "bg-blue-400"
+                                : "bg-gray-300"
+                          }`}
+                          title={
+                            isOnline
+                              ? "Online"
+                              : row.status === "active"
+                                ? "Trip active"
+                                : "Trip completed"
+                          }
+                        />
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-gray-900 truncate">
+                            {row.name}
+                          </div>
+                          <div className="text-xs text-gray-500 flex items-center gap-2 flex-wrap">
+                            {row.employeeCode && (
+                              <span>{row.employeeCode}</span>
+                            )}
+                            <span className="flex items-center gap-1">
+                              <Route size={11} />{" "}
+                              {formatDistance(row.totalDistanceMeters)}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Clock size={11} />{" "}
+                              {formatDuration(row.durationSeconds)}
+                            </span>
+                            {isToday && live?.lastPingAt && (
+                              <span className="flex items-center gap-1">
+                                {formatTimeAgo(live.lastPingAt)}
+                              </span>
+                            )}
+                            {!isToday && row.endTime && (
+                              <span>
+                                {formatClock(row.startTime)}–
+                                {formatClock(row.endTime)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-1 text-[11px] font-medium rounded-md shrink-0 ${
+                          row.status === "active"
+                            ? "text-green-700 bg-green-50"
+                            : "text-gray-600 bg-gray-100"
+                        }`}
+                      >
+                        {row.status === "active" ? "Active" : "Done"}
+                      </span>
                     </button>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -947,7 +1036,7 @@ const LiveTrackingDashboard = () => {
                 </span>
               </div>
               <div className="absolute bottom-4 left-4 right-4 z-[500] bg-white/95 rounded-lg shadow-md px-4 py-2 text-xs text-gray-500 text-center">
-                Select a rep to see their live location or a past trip.
+                Pick a date, then select a rep with GPS to open their trip.
               </div>
             </div>
           ) : tripLoading ? (

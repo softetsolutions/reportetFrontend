@@ -16,11 +16,14 @@ import { formatDate } from "../utils/helperFunctions";
 import Spinner from "../genericComps/Spinner";
 
 const STATUS_BADGE = {
-  draft: "bg-gray-100 text-gray-600",
+  not_submitted: "bg-gray-100 text-gray-600",
   submitted: "bg-yellow-100 text-yellow-700",
   approved: "bg-green-100 text-green-700",
   rejected: "bg-red-100 text-red-600",
 };
+
+const formatPlanStatus = (status) =>
+  status === "draft" ? "not_submitted" : status;
 
 const ROLE_LABELS = {
   mr: "MR",
@@ -180,6 +183,7 @@ const DayPlanRow = ({ day }) => {
 
 const TourPlanDetailModal = ({ planId, onClose, onActionComplete }) => {
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [plan, setPlan] = useState(null);
   const [actioning, setActioning] = useState(false);
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -187,10 +191,13 @@ const TourPlanDetailModal = ({ planId, onClose, onActionComplete }) => {
   const loadPlan = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const data = await getSubordinateTourPlanDetail(planId);
       setPlan(data.data || data.plan || data);
     } catch (err) {
-      toast.error(err.message || "Failed to load tour plan");
+      const message = err.message || "Failed to load tour plan";
+      setLoadError(message);
+      toast.error(message);
       if (err.status === 404) onClose?.();
     } finally {
       setLoading(false);
@@ -277,7 +284,9 @@ const TourPlanDetailModal = ({ planId, onClose, onActionComplete }) => {
             ) : !plan ? (
               <div className="py-16 flex flex-col items-center gap-2 text-gray-400">
                 <AlertCircle size={28} />
-                <p className="text-sm">Tour plan not found</p>
+                <p className="text-sm text-center max-w-sm">
+                  {loadError || "Tour plan not found"}
+                </p>
               </div>
             ) : (
               <>
@@ -295,11 +304,11 @@ const TourPlanDetailModal = ({ planId, onClose, onActionComplete }) => {
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ${
-                        STATUS_BADGE[plan.status] ||
+                        STATUS_BADGE[formatPlanStatus(plan.status)] ||
                         "bg-gray-100 text-gray-600"
                       }`}
                     >
-                      {plan.status}
+                      {formatPlanStatus(plan.status)?.replace("_", " ")}
                     </span>
                     <span className="text-xs text-gray-500">
                       {plan.summary?.plannedDaysCount ?? 0} /{" "}

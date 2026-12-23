@@ -12,7 +12,6 @@ import Spinner from "../genericComps/Spinner";
 const STATUS_FILTERS = [
   { value: "", label: "All statuses" },
   { value: "submitted", label: "Submitted" },
-  { value: "draft", label: "Draft" },
   { value: "approved", label: "Approved" },
   { value: "rejected", label: "Rejected" },
 ];
@@ -43,14 +42,17 @@ const currentYear = new Date().getFullYear();
 const YEARS = Array.from({ length: 5 }, (_, i) => currentYear - i);
 
 const STATUS_BADGE = {
-  draft: "bg-gray-100 text-gray-600",
+  not_submitted: "bg-gray-100 text-gray-600",
   submitted: "bg-yellow-100 text-yellow-700",
   approved: "bg-green-100 text-green-700",
   rejected: "bg-red-100 text-red-600",
 };
 
+const formatPlanStatus = (status) =>
+  status === "draft" ? "not_submitted" : status;
+
 const STATUS_ICON = {
-  draft: null,
+  not_submitted: null,
   submitted: <Clock size={12} />,
   approved: <Check size={12} />,
   rejected: <X size={12} />,
@@ -354,12 +356,12 @@ const TourPlans = () => {
                         <td className="px-4 py-3 whitespace-nowrap">
                           <span
                             className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ${
-                              STATUS_BADGE[plan.status] ||
+                              STATUS_BADGE[formatPlanStatus(plan.status)] ||
                               "bg-gray-100 text-gray-600"
                             }`}
                           >
-                            {STATUS_ICON[plan.status]}
-                            {plan.status}
+                            {STATUS_ICON[formatPlanStatus(plan.status)]}
+                            {formatPlanStatus(plan.status)?.replace("_", " ")}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">

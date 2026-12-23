@@ -58,6 +58,15 @@ export const getTrips = async ({ employeeId, from, to, signal }) => {
   });
 };
 
+/** Org-wide employees with GPS trip data on an IST date. */
+export const getTripsByDate = async ({ date, signal }) => {
+  const query = new URLSearchParams({ date });
+  return trackingFetch(`/tracking/trips/by-date?${query.toString()}`, {
+    method: "GET",
+    signal,
+  });
+};
+
 /** Full (or capped) raw GPS points for a trip day. */
 export const getTripRaw = async ({ employeeId, date, signal }) => {
   const query = new URLSearchParams({ employeeId, date });

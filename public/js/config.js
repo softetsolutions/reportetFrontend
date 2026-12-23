@@ -12,7 +12,7 @@ window.REPORTET_CONFIG = {
 
 // Production (uncomment when deploying marketing to reportet.softetsolutions.com):
 // window.REPORTET_CONFIG = {
-//   API_BASE_URL: "https://schoolet.org/schoolet",
+//   API_BASE_URL: "https://reportetapi.softetsolutions.com/api",
 //   APP_URL: "https://reportetapp.softetsolutions.com",
 //   MARKETING_URL: "https://reportet.softetsolutions.com",
 //   SESSION_COOKIE_NAME: "reportet_logged_in",
